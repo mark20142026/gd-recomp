@@ -2,18 +2,41 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
 <meta name="theme-color" content="#000000">
 <meta name="robots" content="noindex">
-<title>GD</title>
+<title>GD Recomp</title>
 <link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<canvas id="canvas" tabindex="0"></canvas>
+<canvas id="canvas" tabindex="0" aria-label="Game"></canvas>
 <input id="field" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Text">
-<div id="cover"><div id="line"><i></i></div><p id="say">Loading</p></div>
+<div id="cover">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">▰</span><strong>GD Recomp</strong></div>
+  <div id="line" role="progressbar" aria-label="Game startup"><i></i></div>
+  <p id="say" role="status" aria-live="polite">Downloading game…</p>
+  <button id="retry" class="primary" type="button" hidden>Reload game</button>
+  <p id="cover-tip">Space, click, or tap to jump.</p>
+</div>
+<button id="options" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="#141820"/><circle cx="15" cy="12" r="2" fill="#141820"/><circle cx="10" cy="18" r="2" fill="#141820"/></svg>
+  <span>Settings</span>
+</button>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="settings-head"><div><p class="eyebrow">GD RECOMP</p><h1 id="settings-title">Game settings</h1></div><form method="dialog"><button class="dismiss" type="submit" aria-label="Close settings">×</button></form></div>
+  <div class="setting-row"><label for="graphics">Graphics</label><select id="graphics" autofocus>
+    <option value="auto">Auto</option><option value="speed">Fast · 240p</option><option value="balanced">Balanced · 480p</option><option value="sharp">Sharp · 720p</option><option value="native">Native resolution</option>
+  </select><small>Lower the resolution if the game stutters. Changes apply immediately.</small><small id="render-target"></small></div>
+  <div class="setting-row"><label for="volume">Volume</label><output id="volume-value" for="volume">100%</output>
+  <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Game volume"></div>
+  <label class="check-row"><input id="show-stats" type="checkbox"> Show FPS</label>
+  <label class="check-row"><input id="touch-fullscreen" type="checkbox"> Auto-fullscreen on touch</label>
+  <div class="controls"><strong>Controls</strong><span>Space, ↑, click, or tap to jump. Esc pauses in game or closes settings.</span></div>
+  <p id="settings-status" role="status" aria-live="polite"></p>
+  <footer><button id="fullscreen" type="button">Enter fullscreen</button><form method="dialog"><button class="primary" type="submit">Done</button></form></footer>
+</dialog>
 <pre id="stats" hidden></pre>
 <script src="gd.js"></script>
 <script type="module" src="app.js"></script>

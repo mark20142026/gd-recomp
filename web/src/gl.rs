@@ -33,7 +33,20 @@ fn width(ty: u32) -> usize { match ty { 0x1400 | 0x1401 => 1, 0x1402 | 0x1403 =>
 unsafe fn next(v: &mut Vec<u32>, turn: &mut usize) -> u32 { if v.is_empty() { v.resize(64, 0); glGenBuffers(64, v.as_mut_ptr()) } *turn = (*turn + 1) % 64; v[*turn] }
 /// Vertices that lie in the program's memory are handed over for this one drawing.
 unsafe fn hand_over(first: usize, count: usize) {
-    vao(); let s = s(); let a = s.a().0; let mut on: Vec<(usize, Attr)> = a.iter().copied().enumerate().filter(|(_, a)| a.on && a.buf == 0 && a.at != 0).collect(); if on.is_empty() { return } on.sort_by_key(|x| x.1.at);
+    vao();
+    let s = s();
+    let attributes = s.a().0;
+    // At most eight attributes can be active; avoid a heap allocation on each streamed draw.
+    let mut active = [(0usize, Attr::default()); 8];
+    let mut nactive = 0;
+    for (index, attr) in attributes.into_iter().enumerate() {
+        if attr.on && attr.buf == 0 && attr.at != 0 {
+            active[nactive] = (index, attr);
+            nactive += 1;
+        }
+    }
+    let on = &mut active[..nactive];
+    on.sort_unstable_by_key(|(index, attr)| (attr.at, *index));
     let mut k = 0; while k < on.len() { // attributes of the same records go together
         let base = on[k].1; let size = |a: &Attr| a.n as usize * width(a.ty); let step = if base.stride == 0 { size(&base) } else { base.stride as usize }; let mut e = k + 1; while e < on.len() && on[e].1.stride as usize == step && on[e].1.at + size(&on[e].1) as u64 <= base.at + step as u64 { e += 1 }
         let last = &on[e - 1].1; let n = (count - 1) * step + (last.at - base.at) as usize + size(last); let b = next(&mut s.stream, &mut s.turn); array(b); glBufferData(ARRAY, n, (base.at as usize + first * step) as *const u8, STREAM); s.sent += n;

@@ -1,6 +1,29 @@
 #!/bin/zsh
 # Builds build/web/site: converted code + browser runtime. Only changed files are compiled.
-set -e; cd "$(dirname "$0")/.."; export PATH=/opt/homebrew/opt/rustup/bin:$PATH
+set -eu; cd "$(dirname "$0")/.."
+if [[ $(uname -s) == Darwin ]]; then export PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+case ${1:-} in
+  ""|--code) ;;
+  *) print -u2 "Usage: tools/build-web [--code]"; exit 2 ;;
+esac
+if ! (setopt null_glob; sources=(build/gen/*.c(N) build/gen/*.cpp(N)); (( ${#sources} ))); then
+  print -u2 "Missing build/gen generated sources. Run gd-lifter with your own 2.2091 inputs, or transfer build/gen privately from your working checkout."
+  exit 2
+fi
+if [[ ${1:-} != --code ]]; then
+  export GD_RESOURCES=${GD_RESOURCES:-build/GDR.app/Contents/Resources}
+  for f in build/gen/{image.bin,tables.c}; do
+    [[ -s $f ]] || { print -u2 "Missing generated input: $f"; exit 2; }
+  done
+  [[ -f build/gen/rebase.bin ]] || { print -u2 "Missing generated input: build/gen/rebase.bin"; exit 2; }
+  [[ -d $GD_RESOURCES ]] || { print -u2 "Set GD_RESOURCES to your own Geometry Dash Resources directory."; exit 2; }
+fi
+for bin in python3 ninja emcc em++ emar emranlib; do
+  command -v "$bin" >/dev/null || { print -u2 "Missing $bin. Load the Emscripten SDK and install the build prerequisites."; exit 2; }
+done
+if [[ ${1:-} != --code ]]; then
+  command -v cargo >/dev/null || { print -u2 "Missing cargo. Install Rust with rust-src."; exit 2; }
+fi
 mkdir -p build/web/${ODIR:-o} build/web/site
 python3 -I - <<'P'
 import glob,os
@@ -12,9 +35,10 @@ for f in sorted(glob.glob('build/gen/*.c')+glob.glob('build/gen/*.cpp')+['runtim
 o.append('build build/web/libgame'+os.environ.get('ODIR','o')+'.a: lib '+' '.join(objs)); open('build/web/build.ninja','w').write('\n'.join(o)+'\n')
 P
 nice ninja -j${JOBS:-6} -f build/web/build.ninja --quiet
-[ "$1" = --code ] && exit 0
-(cd web && RUSTC_BOOTSTRAP=1 cargo build --release --quiet ${=FEATURES:-})
-T=$((0x10000 + $(stat -f %z build/gen/image.bin))); BASE=$(( (T + 65535) / 65536 * 65536 ))
+[[ ${1:-} == --code ]] && exit 0
+(cd web && RUSTC_BOOTSTRAP=1 cargo build --locked --release --quiet ${=FEATURES:-})
+IMAGE_BYTES=$(python3 -c 'import os; print(os.path.getsize("build/gen/image.bin"))')
+T=$((0x10000 + IMAGE_BYTES)); BASE=$(( (T + 65535) / 65536 * 65536 ))
 nice em++ web/target/wasm32-unknown-emscripten/release/libgdw.a build/web/libgame${ODIR:-o}.a -o build/web/site/gd.js ${=LINK:--O2} -pthread -fwasm-exceptions ${=SIMD--msimd128} \
   --js-library web/site/lib.js -sGLOBAL_BASE=$BASE -sPROXY_TO_PTHREAD=1 -sOFFSCREENCANVAS_SUPPORT=1 -sOFFSCREENCANVASES_TO_PTHREAD='#canvas' -sPTHREAD_POOL_SIZE=10 -sSTACK_SIZE=2MB -sDEFAULT_PTHREAD_STACK_SIZE=2MB \
   -sINITIAL_MEMORY=${MEM:-96MB} -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=1GB -sMEMORY_GROWTH_GEOMETRIC_STEP=0.1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sMALLOC=dlmalloc -sENVIRONMENT=web,worker,node -sMODULARIZE=1 -sEXPORT_NAME=createGD \
@@ -26,7 +50,6 @@ for a,b in re.findall(r'\{(0x[0-9a-f]+)u?,(0x[0-9a-f]+)u?,0x[0-9a-f]+u?,0x[0-9a-
 open('build/web/site/image.bin','wb').write(d)
 P
 cp build/gen/rebase.bin build/web/site/
-R="build/GDR.app/Contents/Resources"; [ -e build/web/site/Resources ] || ln -s ../../GDR.app/Contents/Resources build/web/site/Resources
-(cd $R && find . -type f ! -name '.DS_Store' -exec stat -f '%N%t%z' {} + | sed 's|^\./||') > build/web/site/files.txt
+python3 -I tools/web-resources.py "$GD_RESOURCES" build/web/site
 for f in web/site/*; do case $f in */lib.js) ;; *) cp -R $f build/web/site/ ;; esac; done
 ls -la build/web/site/gd.wasm

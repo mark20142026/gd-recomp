@@ -7,7 +7,7 @@ make) LINK=-O2 NAMES= ./tools/build-web 2>&1 | grep -E 'error' || true; U=build/
   for f in gd.wasm gd.js image.bin rebase.bin files.txt; do brotli -f -q ${Q:-9} -o $U/$f.br $S/$f & done; wait
   V=$(cat $S/gd.wasm $S/gd.js $S/image.bin $S/files.txt web/site/*(.) | shasum -a 256 | cut -c1-12); N=$(stat -f %z $S/gd.wasm)
   for f in web/site/*(.); do case $f in */lib.js) ;; *) cp $f $U/ ;; esac; done
-  sed -i '' "s/const V = '', SIZE = 47e6;.*/const V = '?v=$V', SIZE = $N;/; s#'./service.js'#'./service.js?v=$V'#; s#addModule('sound.js')#addModule('sound.js?v=$V')#" $U/app.js; sed -i '' "s/\"gd.js\"/\"gd.js?v=$V\"/; s/\"app.js\"/\"app.js?v=$V\"/; s/\"app.css\"/\"app.css?v=$V\"/" $U/index.html
+  sed -i '' "s/const V = '', SIZE = 47e6;.*/const V = '?v=$V', SIZE = $N;/; s#'./service.js'#'./service.js?v=$V'#; s#'./asset-cache.js'#'./asset-cache.js?v=$V'#; s#'./preferences.js'#'./preferences.js?v=$V'#; s#'./prefetch.js'#'./prefetch.js?v=$V'#; s#addModule('sound.js')#addModule('sound.js?v=$V')#" $U/app.js; sed -i '' "s/\"gd.js\"/\"gd.js?v=$V\"/; s/\"app.js\"/\"app.js?v=$V\"/; s/\"app.css\"/\"app.css?v=$V\"/" $U/index.html
   [ -d $U/Resources ] || cp -Rc build/GDR.app/Contents/Resources $U/Resources; find $U -name .DS_Store -delete
   echo "$(find $U -type f | wc -l) files, $(du -sh $U | cut -f1), program $(stat -f %z $U/gd.wasm.br) bytes packed, version $V"; find $U -size +25M ;;
 dev) cd site; worker-build --release >/dev/null 2>&1; exec npx --no-install wrangler dev --local --port ${PORT:-8787} ;;

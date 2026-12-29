@@ -15,16 +15,74 @@ pub fn start() {
 }
 /// One spelling per file: no "//", "." or "..".
 fn clean(p: &str) -> String { let mut v: Vec<&str> = vec![]; for s in p.split('/') { match s { "" | "." => {} ".." => { v.pop(); } s => v.push(s) } } if !p.starts_with('/') { return format!("{RES}/{}", v.join("/")) } format!("/{}", v.join("/")) }
-fn on_site(p: &str) -> Option<(&str, u64)> { let r = p.strip_prefix(RES)?.strip_prefix('/')?; SITE.get()?.get_key_value(r).map(|(k, s)| (k.as_str(), *s)) }
-pub fn size(p: &str) -> Option<(u64, i64)> { let p = clean(p); own(|m| m.get(&p).map(|e| (e.size, e.time))).or_else(|| on_site(&p).map(|s| (s.1, 1_700_000_000))) }
+fn relative(p: &str) -> Option<&str> { p.strip_prefix(RES)?.strip_prefix('/') }
+pub fn only_medium_textures() -> bool {
+    raw_site("GJ_GameSheet-hd.png").is_some() && raw_site("GJ_GameSheet-uhd.png").is_none()
+}
+fn raw_site(n: &str) -> Option<(&'static str, u64)> {
+    SITE.get()?.get_key_value(n).map(|(k, s)| (k.as_str(), *s))
+}
+fn on_site(p: &str) -> Option<(&'static str, u64)> {
+    let n = relative(p)?;
+    raw_site(n).or_else(|| fallback_assets::density_aliases(n)?.iter().find_map(|alias| raw_site(alias)))
+}
+fn icon_choice(n: &str) -> Option<(&str, String, &'static str, u64, &str)> {
+    let (requested, default, ext) = fallback_assets::icon_default(n)?;
+    // The fallback texture and its atlas must come from the same resolution.
+    for scale in ["-hd", "@2x", ""] {
+        let png = format!("icons/{default}{scale}.png");
+        let plist = format!("icons/{default}{scale}.plist");
+        if let (Some((image, size)), Some((atlas, asize))) = (raw_site(&png), raw_site(&plist)) {
+            return if ext == "png" { Some((requested, default, image, size, ext)) }
+                   else { Some((requested, default, atlas, asize, ext)) };
+        }
+    }
+    None
+}
+fn read_site(n: &str) -> Option<Arc<Vec<u8>>> {
+    if let Some(d) = SEEN.lock().unwrap().get_or_insert_with(HashMap::new).get(n).and_then(|w| w.upgrade()) { return Some(d) }
+    let a = Arc::new(service::file(&format!("Resources/{n}"))?);
+    SEEN.lock().unwrap().as_mut().unwrap().insert(n.into(), Arc::downgrade(&a));
+    Some(a)
+}
+fn fallback(p: &str) -> Option<Arc<Vec<u8>>> {
+    let n = relative(p)?;
+    if let Some(bytes) = fallback_assets::effect(n) { return Some(bytes) }
+    let (requested, default, source, _, ext) = icon_choice(n)?;
+    let bytes = read_site(source)?;
+    if ext == "png" { return Some(bytes) }
+    // Cocos looks up frames by requested icon ID. Adapt the default atlas's XML names, not its art.
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    Some(Arc::new(xml.replace(&default, requested).into_bytes()))
+}
+fn fallback_size(p: &str) -> Option<u64> {
+    let n = relative(p)?;
+    if let Some(bytes) = fallback_assets::effect(n) { return Some(bytes.len() as u64) }
+    let (requested, default, _, size, ext) = icon_choice(n)?;
+    if ext == "png" || requested.len() == default.len() { return Some(size) }
+    Some(fallback(p)?.len() as u64)
+}
+#[cfg(feature = "asset-trace")]
+fn trace_absent(path: &str) {
+    // Opt-in diagnostics for incomplete local resource bundles. Do not log saved files.
+    if !path.starts_with(RES) { return }
+    static LOGGED: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+    let mut logged = LOGGED.lock().unwrap();
+    let seen = logged.get_or_insert_with(Default::default);
+    if seen.len() < 200 && seen.insert(path.into()) { log!("resource not in bundle: {path}"); }
+}
+pub fn size(p: &str) -> Option<(u64, i64)> { let p = clean(p); own(|m| m.get(&p).map(|e| (e.size, e.time))).or_else(|| on_site(&p).map(|s| s.1).or_else(|| fallback_size(&p)).map(|s| (s, 1_700_000_000))) }
 fn is_dir(p: &str) -> bool { let p = clean(p); if p == "/" || p == SAVE || p == RES { return true } let q = format!("{p}/"); own(|m| m.keys().any(|k| k.starts_with(&q))) || p.strip_prefix(RES).and_then(|r| r.strip_prefix('/')).is_some_and(|r| SITE.get().unwrap().keys().any(|k| k.starts_with(r) && k.as_bytes().get(r.len()) == Some(&b'/'))) || made(&p, false) }
 fn made(p: &str, new: bool) -> bool { static D: Mutex<Vec<String>> = Mutex::new(vec![]); let mut d = D.lock().unwrap(); if new { d.push(p.into()) } d.iter().any(|x| x == p) }
 pub fn exists(p: &str) -> bool { size(p).is_some() || is_dir(p) }
 pub fn read(p: &str) -> Option<Arc<Vec<u8>>> {
     let p = clean(p);
     if let Some(e) = own(|m| m.get(&p).cloned()) { if let Some(d) = e.data.upgrade() { return Some(d) } let (s, v) = service::ask("load", &p, &[]); if s != 0 { return None } let a = Arc::new(v); own(|m| if let Some(e) = m.get_mut(&p) { e.data = Arc::downgrade(&a) }); return Some(a) }
-    let (n, _) = on_site(&p)?; if let Some(d) = SEEN.lock().unwrap().get_or_insert_with(HashMap::new).get(n).and_then(|w| w.upgrade()) { return Some(d) }
-    let a = Arc::new(service::file(&format!("Resources/{n}"))?); SEEN.lock().unwrap().as_mut().unwrap().insert(n.into(), Arc::downgrade(&a)); Some(a)
+    if let Some((n, _)) = on_site(&p) { return read_site(n) }
+    if let Some(data) = fallback(&p) { return Some(data) }
+    #[cfg(feature = "asset-trace")]
+    trace_absent(&p);
+    None
 }
 pub fn write(p: &str, d: Vec<u8>) { let p = clean(p); let (s, _) = service::ask("save", &p, &d); if s != 0 { log!("could not save {p}: {s}") } own(|m| m.insert(p, Entry { size: d.len() as u64, time: (game::now() / 1e6) as i64, data: Weak::new() })); }
 pub fn remove(p: &str) -> bool { let p = clean(p); if own(|m| m.remove(&p)).is_none() { return false } service::ask("delete", &p, &[]); true }

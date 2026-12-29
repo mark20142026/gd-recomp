@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Serve the local WebAssembly build on Linux without launching or downloading a browser.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build=false
+if [[ ${1:-} == --build ]]; then
+  build=true
+  shift
+fi
+port=${1:-8765}
+if (( $# > 1 )) || [[ ! $port =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+  echo 'Usage: tools/run-linux [--build] [port]' >&2
+  exit 2
+fi
+if "$build"; then tools/build-web; fi
+for name in index.html gd.js gd.wasm image.bin files.txt; do
+  [[ -s build/web/site/$name ]] || {
+    echo "Missing build/web/site/$name. Build with tools/run-linux --build or supply your privately prepared browser build." >&2
+    exit 2
+  }
+done
+[[ -f build/web/site/rebase.bin ]] || { echo 'Missing build/web/site/rebase.bin.' >&2; exit 2; }
+[[ -d build/web/site/Resources ]] || { echo 'Missing local Resources directory.' >&2; exit 2; }
+echo "Open http://127.0.0.1:$port in Firefox or Chromium. Press Ctrl-C to stop."
+exec python3 -u tools/web-serve "$port"

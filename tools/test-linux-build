@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Builds the real web runtime against a tiny synthetic translated-code fixture.
+# It never copies work/, build/, Steam files, or game assets, and does not play the game.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+(cd "$root" && tar -c --exclude=target app runtime src tools web) | tar -x -C "$tmp"
+cd "$tmp"
+mkdir -p build/gen 'sample resources/sub dir'
+printf 'synthetic data\n' >'sample resources/sub dir/fixture.txt'
+printf 'not a resource\n' >'sample resources/.DS_Store'
+cat >build/gen/tables.c <<'C'
+#include "../../runtime/tables.h"
+static void fixture(C *c) { c->x[0] = 42; }
+const u32 FN_COUNT = 1, FN_OFF[] = {4}, MAIN = 4, INITS[] = {0};
+void (*const FN[])(C *) = {fixture};
+const char *const IMPORTS[] = {0}, *const FN_NAME[] = {"fixture"};
+const Bind BINDS[] = {{0, 0, 0}}, EXPORTS[] = {{0, 0, 0}};
+const u32 MODULES[][4] = {{0x4,0x8,0x8,0x10}, {0, 0, 0, 0}};
+void (*rt_sys[1])(C *);
+C
+printf 'abcdefghijklmnop' >build/gen/image.bin
+: >build/gen/rebase.bin
+GD_RESOURCES="$tmp/sample resources" tools/build-web
+node --input-type=module -e 'import { readFile } from "node:fs/promises"; await WebAssembly.compile(await readFile("build/web/site/gd.wasm"));'
+printf 'sub dir/fixture.txt\t15\n' | cmp - build/web/site/files.txt
+python3 - <<'PY'
+from pathlib import Path
+assert Path("build/web/site/image.bin").read_bytes() == b"abcd\0\0\0\0ijklmnop"
+assert Path("build/web/site/Resources/sub dir/fixture.txt").read_text() == "synthetic data\n"
+PY
+echo 'PASS: Linux runtime link, Wasm validation, image packaging, resource index (synthetic inputs)'

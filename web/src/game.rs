@@ -122,7 +122,7 @@ fn launch(c: A) {
 pub fn quit(code: i32) -> ! { log!("the game ended: {code}"); service::ask("ended", "", &[]); loop { std::thread::sleep(std::time::Duration::from_secs(1000)) } }
 /// Fingers instead of keys: then the buttons on the screen belong there (the Mac version of the game has them, but never shows them).
 /// Which pictures "automatic" means here: medium on phones and weak devices, on computers whatever the game itself finds right for the window.
-fn pictures() -> u64 { static P: OnceLock<u64> = OnceLock::new(); *P.get_or_init(|| if harness::big() { 3 } else if unsafe { js_big() } != 0 { 0 } else { 2 }) }
+fn pictures() -> u64 { static P: OnceLock<u64> = OnceLock::new(); *P.get_or_init(|| if harness::big() { 3 } else if files::only_medium_textures() { 2 } else if unsafe { js_big() } != 0 { 0 } else { 2 }) }
 static FINGERS: AtomicBool = AtomicBool::new(false); static PANEL: AtomicU64 = AtomicU64::new(0);
 fn fingers(on: bool) { if FINGERS.swap(on, SeqCst) != on { let p = PANEL.load(SeqCst); if p != 0 { buttons(p) } } }
 /// Arrow buttons of a platformer level.

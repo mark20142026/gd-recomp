@@ -13,6 +13,7 @@ mod hooks;
 mod harness;
 mod audio;
 mod clib;
+mod fallback_assets;
 mod files;
 mod game;
 mod gl;
