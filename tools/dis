@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Shows the disassembly of a function with names: tools/dis 0x3108 [lines]; address is an offset into the image."""
+import sys,re,struct,os
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); B=0x100000000
+a=int(sys.argv[1],16)|B; n=int(sys.argv[2]) if len(sys.argv)>2 else 80
+im=open('build/gen/image.bin','rb').read()
+t=open('build/gen/tables.c').read()
+nums=[int(x,16) for x in re.search(r'FN_OFF\[\]=\{(.*?)\}',t,re.S).group(1).split(',') if x.strip()]
+names=re.findall(r'^"(.*)",$',re.search(r'FN_NAME\[\]=\{(.*?)\n\}',t,re.S).group(1),re.M); fn=dict(zip(nums,names))
+binds={int(m[0],16):m[1] for m in re.findall(r'\{(0x[0-9a-f]+)u,-?\d+,"([^"]+)"\}',re.search(r'BINDS\[\]=\{(.*?)\};',t,re.S).group(1))}
+q=lambda o: struct.unpack_from('<Q',im,o)[0] if 0<=o<len(im)-8 else 0
+def s(o):
+    if not 0<=o<len(im): return None
+    e=im.find(b'\0',o,o+90); r=im[o:e] if e>=0 else b''
+    return r.decode() if r and all(32<=c<127 for c in r) else None
+def stub(o): # stubs: adrp/ldr/br, objc stubs: adrp x1/ldr x1 ...
+    ins=struct.unpack_from('<3I',im,o); page=None
+    for w in ins:
+        if w&0x9f000000==0x90000000: page=(o&~0xfff)+((((w>>5&0x7ffff)<<2|(w>>29&3))^0x100000)-0x100000<<12); rd=w&31
+        elif w&0xffc00000==0xf9400000 and page is not None:
+            x=page+(w>>10&0xfff)*8
+            if rd==1: return '-['+(s(q(x)-B) or '?')+']'
+            return binds.get(x,hex(x))
+    return None
+lines=[]; f=open('work/dis.txt'); f.seek(0,2); lo,hi=0,f.tell()
+while hi-lo>200:
+    m=(lo+hi)//2; f.seek(m); f.readline(); l=f.readline()
+    try: v=int(l.split(':')[0],16)
+    except: v=B if m<5000 else B<<4
+    if v<a: lo=m
+    else: hi=m
+f.seek(max(0,lo-200)); f.readline(); page={}; k=0
+for l in f:
+    try: v=int(l.split(':')[0],16)
+    except: continue
+    if v<a: continue
+    if k>=n: break
+    k+=1; p=l.rstrip().split('\t'); txt=' '.join(p[1:]).split(' <')[0].split(' ;')[0]; note=''
+    m=re.match(r'adrp (x\d+), (0x\w+)',txt)
+    if m: page[m[1]]=int(m[2],16)-B
+    m=re.match(r'(ldr|add|ldrsw) \w+, (?:\[)?(x\d+), (?:\w+, )?#(\d+)',txt)
+    if m and m[2] in page:
+        x=page[m[2]]+int(m[3]); note=binds.get(x) or s(x) or ''
+        if not note and m[1]=='ldr': v2=q(x)-B; note=(s(v2) or binds.get(v2) or '')
+        note=f'{x:#x} {note}'
+        if m[1]=='add': page[re.match(r'add (x\d+)',txt)[1] if re.match(r'add (x\d+)',txt) else '']=x
+    m=re.match(r'(?:bl|b) (0x\w+)',txt)
+    if m: x=int(m[1],16)-B; note=(fn.get(x) or '')+' '+(stub(x) or '' if x>0x882000 else '')
+    print(f'{v-B:x}: {txt:44} {note}')
+    if v-B+4 in fn: print('---',hex(v-B+4),fn[v-B+4]); 
+    if v-B+4 in fn and len(sys.argv)<3: break

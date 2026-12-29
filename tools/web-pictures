@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""The same moment drawn by the original (Mac) and the browser version, compared dot by dot: tools/web-pictures [level:step ...]; pictures in build/rec/wp"""
+import glob,os,subprocess,sys
+import numpy as np
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); R=os.getcwd()+'/build/rec/wp'; os.makedirs(R,exist_ok=True); jobs=[tuple(map(int,a.split(':'))) for a in (sys.argv[1:] or ['1:903','14:1503','22:1503','5001:1203'])]
+def load(p): w,h=map(int,subprocess.run(['ffprobe','-v','error','-show_entries','stream=width,height','-of','csv=p=0',p],capture_output=True,text=True).stdout.strip().split(',')); return np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',p,'-f','rawvideo','-pix_fmt','rgb24','-'],capture_output=True).stdout,'u1').reshape(h,w,3).astype(int)
+for l,s in jobs:
+    sp=f'level {l}\nsteps {s+60}\nspeed 1\nseed 1\nnoclip\nshort\nshot {s}\n'+''.join(f'press {t}\nrelease {t+20}\n' for t in range(120,s,190)); f=f'{R}/{l}.spec'; open(f,'w').write(sp); d=f'{R}/m{l}'
+    for x in glob.glob(d+'/*.ppm'): os.remove(x)
+    subprocess.run(['nice','tools/run-mac'],env=dict(os.environ,GDR_ORIGINAL='1',GDR_SPEC=f,GDR_OUT=R+'/x',GDR_SHOTDIR=d,SECS='40',GDR_HOME=R+'/home'),capture_output=True)
+    m=glob.glob(d+'/*.ppm')[0]; a=load(m); h,w,_=a.shape; subprocess.run(['ffmpeg','-v','error','-y','-i',m,f'{R}/{l}-mac.png'])
+    t=subprocess.run(['node','tools/web-weak.mjs',sp.strip().replace('\n',';').replace(' ',':'),str(s//240+5),f'{R}/{l}-web.png'],env=dict(os.environ,NOSTATS='1',QUERY=f'lines={h}',W=str(w),H=str(h),SCALE='1',FAST='1'),capture_output=True,text=True).stdout
+    b=load(f'{R}/{l}-web.png'); q=np.abs(a-b); m=q.max(2); print(f'level {l} step {s}: {w}x{h}, {"ready" if "picture ready" in t else "NOT READY"}, mean difference {q.mean():.2f} of 255, dots off by more than 8: {(m>8).mean()*100:.2f} %, more than 40: {(m>40).mean()*100:.2f} %')

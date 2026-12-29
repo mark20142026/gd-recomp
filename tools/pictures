@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""tools/pictures level [step ...]: the same moments drawn by the original and the converted game, compared pixel by pixel."""
+import os, subprocess, sys
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); R = os.getcwd() + '/build/rec/pic'; os.makedirs(R, exist_ok=True)
+l = int(sys.argv[1]); steps = [int(x) for x in sys.argv[2:]] or [400, 3000, 8000, 14000]
+S = f'{R}/{l}.spec'; open(S, 'w').write('\n'.join([f'level {l}', f'steps {max(steps) + 40}', 'speed 1', 'seed 1', 'noclip', 'short'] + [f'shot {s // 4 * 4 + 3}' for s in steps] + [f'press {t}\nrelease {t + 20}' for t in range(60, max(steps), 170)]) + '\n')
+def pic(p): d = open(p, 'rb').read(); h, b = d.split(b'\n', 1); return h.decode().split()[1:3], b
+for k in 'oc':
+    e = dict(os.environ, GDR_SPEC=S, GDR_OUT=f'{R}/x', SECS='50', GDR_HOME=f'{R}/home', GDR_SHOTDIR=f'{R}/{l}{k}'); e.update({'GDR_ORIGINAL': '1'} if k == 'o' else {}); subprocess.run(['nice', '-n', '15', 'tools/run-mac'], env=e, capture_output=True)
+for s in steps:
+    n = s // 4 * 4 + 3
+    try: (z, a), (_, b) = pic(f'{R}/{l}o/{n:06}.ppm'), pic(f'{R}/{l}c/{n:06}.ppm')
+    except OSError as x: print(f'level {l} step {n}: missing {x.filename}'); continue
+    d = [abs(x - y) for x, y in zip(a, b)]; c = sum(1 for i in range(0, len(d), 3) if d[i] or d[i + 1] or d[i + 2]); print(f'level {l} step {n}: {z[0]}x{z[1]}, {c} of {len(d) // 3} pixels differ, largest difference {max(d)} of 255')

@@ -1,0 +1,5 @@
+[build]
+target = "wasm32-unknown-emscripten"
+rustflags = ["-Ctarget-feature=+atomics,+bulk-memory,+mutable-globals,+simd128"]
+[unstable]
+build-std = ["std", "panic_unwind"]

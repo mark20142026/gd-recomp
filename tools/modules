@@ -1,0 +1,53 @@
+#!/bin/zsh
+# Prepares what is converted besides the game, so that a browser needs neither Apple's C++ library nor FMOD's Mac version:
+#   work/support_arm64  open source libc++, libc++abi and zlib (Homebrew, arm64), linked to one library at 0x101000000
+#   work/fmod_arm64     the game's own libfmod, moved to 0x101800000
+# Exceptions (__cxa_throw ...) stay outside: the runtime does them.
+set -e; cd "$(dirname "$0")/.."; W=work/cxx; mkdir -p $W/obj; L=/opt/homebrew/opt/llvm/lib/c++
+(cd $W/obj; rm -f *.o(N); ar x $L/libc++abi.a; rm -f cxa_exception.cpp.o cxa_exception_storage.cpp.o cxa_personality.cpp.o cxa_thread_atexit.cpp.o; ls *.o | tr '\n' ' ')
+Z=work/zlib/libz.a
+python3 -I - <<'P'
+import re,subprocess
+t=open('build/gen/tables.c').read(); want=set(re.findall(r'^"(_[^"]+)",$',t,re.M))|set(re.findall(r'\{0x[0-9a-f]+u,-?\d+,"([^"]+)"\}',t))|set(open('work/fmod/undefined.txt').read().split())
+have=set(open('work/cxx/exports.txt').read().split())|{'_crc32','_deflate','_deflateEnd','_deflateInit2_','_inflate','_inflateEnd','_inflateInit2_','_uncompress','_gzopen','_gzread','_gzclose'}
+out={'___cxa_throw','___cxa_rethrow','___cxa_begin_catch','___cxa_end_catch','___cxa_allocate_exception','___cxa_free_exception','___gxx_personality_v0','___cxa_atexit'}
+e=sorted((want&have)-out); open('work/cxx/wanted.txt','w').write('\n'.join(e)+'\n'); print(len(e),'functions exported')
+P
+clang -dynamiclib -arch arm64 -mmacosx-version-min=11.0 -nostdlib++ -Wl,-image_base,0x101000000 -Wl,-no_fixup_chains -Wl,-dead_strip -Wl,-rename_section,__TEXT,__lcxx_override,__TEXT,__text -Wl,-exported_symbols_list,$W/wanted.txt -Wl,-undefined,dynamic_lookup $W/obj/*.o $L/libc++.a $Z tools/outside.tbd -o work/support_arm64 2>&1 | grep -v warning || true
+python3 -I - <<'P'
+# moves a library to another address: segments, sections and every pointer it holds to itself
+import struct
+d=bytearray(open('work/fmod/fmod_arm64','rb').read()); S=0x101800000; n=struct.unpack_from('<I',d,16)[0]; o=32; seg=[]; rb=None
+for _ in range(n):
+    c,z=struct.unpack_from('<2I',d,o)
+    if c==0x19:
+        va,vs,fo,fs=struct.unpack_from('<4Q',d,o+24); seg.append((va,fo,fs)); struct.pack_into('<Q',d,o+24,va+S); k=struct.unpack_from('<I',d,o+64)[0]
+        for i in range(k): a=struct.unpack_from('<Q',d,o+72+80*i+32)[0]; struct.pack_into('<Q',d,o+72+80*i+32,a+S)
+    if c in (0x22,0x80000022): rb=struct.unpack_from('<2I',d,o+8)
+    o+=z
+p,e=rb[0],sum(rb); g=q=0; hits=set()
+def u():
+    global p; r=s=0
+    while True:
+        b=d[p]; p+=1; r|=(b&127)<<s; s+=7
+        if b<128: return r
+def hit(): hits.add((g,q))
+while p<e:
+    b=d[p]; p+=1; k,i=b&0xf0,b&15
+    if k==0: break
+    if k==0x20: g=i; q=u()
+    elif k==0x30: q+=u()
+    elif k==0x40: q+=i*8
+    elif k==0x50 or k==0x60:
+        for _ in range(i if k==0x50 else u()): hit(); q+=8
+    elif k==0x70: hit(); q+=8+u()
+    elif k==0x80:
+        c,s=u(),u()
+        for _ in range(c): hit(); q+=8+s
+for g,q in hits: a=seg[g][1]+q; struct.pack_into('<Q',d,a,struct.unpack_from('<Q',d,a)[0]+S)
+open('work/fmod_arm64','wb').write(d); print('fmod moved,',len(hits),'pointers')
+P
+for m in support fmod; do /opt/homebrew/opt/llvm/bin/llvm-objdump -d -z --no-print-imm-hex --section=__text work/${m}_arm64 > work/$m.dis.txt; echo "$m: $(grep -c '^1' work/$m.dis.txt) instructions, imports: $(nm -u work/${m}_arm64 | wc -l)"; done
+nm -gU work/support_arm64 | awk '{print $1, $3}' > work/support.exports
+nm -gU work/fmod/fmod_arm64 | python3 -I -c 'import sys
+for l in sys.stdin: a,_,n=l.split(); print(f"{int(a,16)+0x101800000:016x} {n}")' > work/fmod.exports

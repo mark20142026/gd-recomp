@@ -1,0 +1,25 @@
+# gd.lomira.top — Mark's private site. Published only when Mark says so: tools/site publish
+name = "gd-private"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../build/web/upload"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[[ratelimits]]
+name = "TRIES"
+namespace_id = "7301"
+simple = { limit = 6, period = 60 }
+
+# sign-ins of the game pass through here: no logs
+[observability]
+enabled = false
+
+[[routes]]
+pattern = "gd.lomira.top"
+custom_domain = true

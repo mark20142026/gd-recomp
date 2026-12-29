@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Builds quickly (no wasm-opt) and runs the browser version in Node: tools/web-try [seconds]
+cd "$(dirname "$0")/.."; LINK=-O1 ./tools/build-web 2>&1 | grep -E '^error|error:|em\+\+' -A7 | head -40; timeout $((${1:-12}+30)) nice node tools/web-node.mjs ${1:-12} 2>&1 | cut -c1-500 | head -${LINES_MAX:-60}

@@ -1,0 +1,3 @@
+#!/bin/zsh
+# The browser version in Safari's own engine, invisible and silent: tools/web-safari "level:22;stay" "wait 5; mem dash; shot x.png"
+cd "$(dirname "$0")/.."; B=build/tools/web-safari; [ $B -nt tools/safari/main.swift ] || swiftc -O -o $B tools/safari/main.swift 2>&1 | grep error; S=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"); exec nice $B "http://localhost:${PORT:-8765}/?silent&${QUERY}&spec=$S" "$2"

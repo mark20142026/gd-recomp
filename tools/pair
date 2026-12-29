@@ -1,0 +1,6 @@
+#!/bin/zsh
+# tools/pair <spec> [name]: plays it with the original and the converted code at once, then compares (a second original run shows what varies by itself). SECS = time limit (40)
+cd "$(dirname "$0")/.."; S=$(realpath $1); N=${2:-$(basename $S .spec)}; R=$PWD/build/rec; T=${SECS:-40}; mkdir -p $R; rm -f $R/$N.[onc].bin(N)
+(GDR_ORIGINAL=1 GDR_SPEC=$S GDR_OUT=$R/$N.o.bin SECS=$T nice -n 15 ./tools/run-mac > $R/$N.o.txt 2>&1); (GDR_SPEC=$S GDR_OUT=$R/$N.c.bin SECS=$T nice -n 15 ./tools/run-mac > $R/$N.c.txt 2>&1); (GDR_ORIGINAL=1 GDR_SPEC=$S GDR_OUT=$R/$N.n.bin SECS=$T nice -n 15 ./tools/run-mac > $R/$N.n.txt 2>&1)
+for k in o n c; do grep -hE ' at step |stopped|crash|threw|panicked|^    0x' $R/$N.$k.txt | head -${LINES_:-14} | sed "s/^/$k: /" | cut -c1-170; done
+[ -f $R/$N.o.bin ] && [ -f $R/$N.c.bin ] && python3 -I tools/compare.py $R/$N.o.bin $R/$N.c.bin $R/$N.n.bin

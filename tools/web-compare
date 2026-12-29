@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Browser version against the original's own code on the Mac: every value of player and level after every physics step.
+  tools/web-compare a.spec [b.spec ...]     (one game at a time; the original's recordings are kept)
+Memory addresses differ by nature: where the Mac holds an address, the browser must hold one too (or the same place in the game's data)."""
+import os,subprocess,sys,struct,array
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); R='build/rec'; PL,LA=0xbf0//8,14904//8; W=1+PL+LA; ok=0
+def load(p): a=array.array('Q'); d=open(p,'rb').read(); a.frombytes(d[:len(d)//8*8]); return a,len(a)//W
+name=lambda k: f'player+{(k-1)*8:#x}' if k<=PL else f'level+{(k-1-PL)*8:#x}'
+NOISE={'player+0x8','player+0x7c8','player+0x9c0','player+0xa48','player+0xb50','level+0x32f8','level+0x3300','level+0x3310','level+0x3318'}
+for sp in sys.argv[1:]:
+    n=R+'/'+os.path.basename(sp)[:-5]; o,w=n+'.o.bin',n+'.w.bin'; sp=os.path.abspath(sp); said={}
+    if not os.path.exists(o) or os.path.getmtime(o)<os.path.getmtime(sp):
+        t=subprocess.run(['nice','-n','15','tools/run-mac'],env=dict(os.environ,GDR_ORIGINAL='1',GDR_RAW='1',GDR_SPEC=sp,GDR_OUT=os.path.abspath(o),SECS='50'),capture_output=True,text=True).stderr; said['original']=[l for l in t.splitlines() if ' at step ' in l or 'crash' in l]
+    t=subprocess.run(['nice','node','tools/web-node.mjs','50'],env=dict(os.environ,SPEC=sp,OUT=w,SIZE=os.environ.get('SIZE','1212x788')),capture_output=True,text=True).stdout; said['browser']=[l for l in t.splitlines() if ' at step ' in l or 'STOP' in l or 'Error' in l][:3]
+    a,x=load(o); b,y=load(w); first={}; ptr=0
+    for s in range(min(x,y)):
+        p,q=a[s*W:(s+1)*W],b[s*W:(s+1)*W]
+        if p==q: continue
+        for k in range(W):
+            u,v=p[k],q[k]
+            if u==v or k in first: continue
+            if u>>48==0xfffe and (0x1000000<v<1<<32 or v==u&0xffffffffffff): ptr+=1; continue
+            if u>>48==0xffff and v==(u&0xffffffffffff)+0x10000: ptr+=1; continue
+            first[k]=(s,u,v)
+    bad={k:v for k,v in first.items() if name(k) not in NOISE}; good=x==y and x>0 and not bad; ok+=good
+    print(f'{os.path.basename(n)}: {"IDENTICAL" if good else "DIFFERENT"}, {x} / {y} steps, {min(x,y)*W:,} values, {len(first)-len(bad)} known to vary, {said}')
+    f=lambda u: struct.unpack('<2f',struct.pack('<Q',u))
+    for k,(s,u,v) in sorted(bad.items(),key=lambda t:t[1][0])[:int(os.environ.get("SHOW","14"))]: print(f'   step {s} {name(k)}: {u:016x} {f(u)} / {v:016x} {f(v)}')
+print(ok,'of',len(sys.argv)-1,'identical'); sys.exit(ok!=len(sys.argv)-1)

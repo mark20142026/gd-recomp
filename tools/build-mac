@@ -1,0 +1,22 @@
+#!/bin/zsh
+# Builds build/GDR.app: converted code + runtime. Only changed files are compiled. OPT=-O1 by default.
+set -e; cd "$(dirname "$0")/.."; mkdir -p build/o
+[ "$1" = --lift ] && ./target/release/gd-lifter
+python3 -I - <<'P'
+import glob,os
+opt=os.environ.get('OPT','-O1'); cf='-ffp-contract=off -fwrapv -fno-strict-aliasing -funwind-tables -w -MMD -MF $out.d'
+o=['cc = clang','cxx = clang++',f'rule c\n  command = $cc {opt} {cf} -c $in -o $out\n  depfile = $out.d\n  deps = gcc',f'rule cpp\n  command = $cxx -std=c++20 {opt} {cf} -c $in -o $out\n  depfile = $out.d\n  deps = gcc',
+ 'rule lib\n  command = rm -f $out && libtool -static -no_warning_for_no_symbols -o $out $in']
+objs=[]
+for f in sorted(glob.glob('build/gen/*.c')+glob.glob('build/gen/*.cpp')+['runtime/eh_shim.cpp']):
+    b='build/o/'+os.path.basename(f)+'.o'; objs.append(b); o.append(f'build {b}: {"cpp" if f.endswith("cpp") else "c"} {f}')
+o.append('build build/libgame.a: lib '+' '.join(objs)); open('build/build.ninja','w').write('\n'.join(o)+'\n')
+P
+nice ninja -j6 -f build/build.ninja --quiet
+(cd app && cargo build --release --quiet)
+A=build/GDR.app/Contents; S="$HOME/Library/Application Support/Steam/steamapps/common/Geometry Dash/Geometry Dash.app/Contents"
+if [ ! -d $A ]; then # own copy (APFS clone: takes no space); the Steam folder is never written to
+  mkdir -p $A/MacOS $A/GameCode; cp -Rc "$S/Resources" $A/Resources; cp -Rc "$S/Frameworks" $A/Frameworks; cp "$S/MacOS/libsteam_api.dylib" $A/Frameworks/
+  cp "$S/Info.plist" $A/Info.plist; plutil -replace CFBundleIdentifier -string local.gdr $A/Info.plist; plutil -replace CFBundleExecutable -string gdr $A/Info.plist; plutil -replace CFBundleName -string GDR $A/Info.plist; echo 322170 > $A/MacOS/steam_appid.txt
+fi
+cp app/target/release/gdr $A/MacOS/gdr; cp build/gen/image.bin build/gen/rebase.bin $A/GameCode/

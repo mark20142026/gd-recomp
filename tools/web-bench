@@ -1,0 +1,6 @@
+#!/bin/zsh
+# Milliseconds per picture of the browser version without the graphics chip (Node): tools/web-bench [levels...]; three runs each, best counts
+cd "$(dirname "$0")/.."; mkdir -p build/rec
+[ $# = 0 ] && set -- 1 14 22 5001
+for l in $@; do printf "level $l\nsteps 9000\nspeed 1\nseed 1\nnoclip\nbench\npress 200\nrelease 260\npress 900\nrelease 990\n" > build/rec/b$l.spec
+  b=99999; for k in 1 2 3; do t=$(SPEC=build/rec/b$l.spec timeout 60 node tools/web-node.mjs 50 | grep -oE 'step [0-9]+, [0-9.]+' ); n=$(echo $t | grep -oE '^step [0-9]+' | cut -c6-); s=${t##* }; r=$(python3 -c "print(round(1e6*$s/max(1,$n)))"); [ $r -lt $b ] && b=$r; done; echo "level $l: $b us per physics step + share of a picture"; done

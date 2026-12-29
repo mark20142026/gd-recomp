@@ -1,0 +1,32 @@
+#!/bin/zsh
+# Builds build/web/site: converted code + browser runtime. Only changed files are compiled.
+set -e; cd "$(dirname "$0")/.."; export PATH=/opt/homebrew/opt/rustup/bin:$PATH
+mkdir -p build/web/${ODIR:-o} build/web/site
+python3 -I - <<'P'
+import glob,os
+opt=os.environ.get('OPT','-Os'); cf=opt+' -pthread -ffp-contract=off -fwrapv -fno-strict-aliasing -w '+os.environ.get('SIMD','-msimd128')+' -fwasm-exceptions'
+o=[f'rule c\n  command = emcc {cf} -c $in -o $out -MMD -MF $out.d\n  depfile = $out.d\n  deps = gcc',f'rule cpp\n  command = em++ -std=c++20 {cf} -c $in -o $out -MMD -MF $out.d\n  depfile = $out.d\n  deps = gcc','rule lib\n  command = rm -f $out && emar qc $out $in && emranlib $out']
+objs=[]
+for f in sorted(glob.glob('build/gen/*.c')+glob.glob('build/gen/*.cpp')+['runtime/eh_shim.cpp']):
+    b='build/web/'+os.environ.get('ODIR','o')+'/'+os.path.basename(f)+'.o'; objs.append(b); o.append(f'build {b}: {"cpp" if f.endswith("cpp") else "c"} {f}')
+o.append('build build/web/libgame'+os.environ.get('ODIR','o')+'.a: lib '+' '.join(objs)); open('build/web/build.ninja','w').write('\n'.join(o)+'\n')
+P
+nice ninja -j${JOBS:-6} -f build/web/build.ninja --quiet
+[ "$1" = --code ] && exit 0
+(cd web && RUSTC_BOOTSTRAP=1 cargo build --release --quiet ${=FEATURES:-})
+T=$((0x10000 + $(stat -f %z build/gen/image.bin))); BASE=$(( (T + 65535) / 65536 * 65536 ))
+nice em++ web/target/wasm32-unknown-emscripten/release/libgdw.a build/web/libgame${ODIR:-o}.a -o build/web/site/gd.js ${=LINK:--O2} -pthread -fwasm-exceptions ${=SIMD--msimd128} \
+  --js-library web/site/lib.js -sGLOBAL_BASE=$BASE -sPROXY_TO_PTHREAD=1 -sOFFSCREENCANVAS_SUPPORT=1 -sOFFSCREENCANVASES_TO_PTHREAD='#canvas' -sPTHREAD_POOL_SIZE=10 -sSTACK_SIZE=2MB -sDEFAULT_PTHREAD_STACK_SIZE=2MB \
+  -sINITIAL_MEMORY=${MEM:-96MB} -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=1GB -sMEMORY_GROWTH_GEOMETRIC_STEP=0.1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sMALLOC=dlmalloc -sENVIRONMENT=web,worker,node -sMODULARIZE=1 -sEXPORT_NAME=createGD \
+  -sEXIT_RUNTIME=0 -sINCOMING_MODULE_JS_API=canvas,instantiateWasm,noExitRuntime,print,printErr,wasmMemory -sEXPORTED_FUNCTIONS=_main,_gdw_answer,_gdw_alloc,_gdw_input,_gdw_ring,_gdw_stats,_gdw_ready,_gdw_regs,_gdw_size,_gdw_trace,_gdw_in_use -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP32,HEAPF32,HEAPU32,wasmMemory ${=NAMES---profiling-funcs} -Wno-pthreads-mem-growth
+python3 -I - <<'P' # the original machine code is not needed and not sent: only the game's data
+import re
+d=bytearray(open('build/gen/image.bin','rb').read()); t=open('build/gen/tables.c').read()
+for a,b in re.findall(r'\{(0x[0-9a-f]+)u?,(0x[0-9a-f]+)u?,0x[0-9a-f]+u?,0x[0-9a-f]+u?\}',t[t.index('MODULES'):]): a,b=int(a,16),int(b,16); d[a:b]=bytes(b-a)
+open('build/web/site/image.bin','wb').write(d)
+P
+cp build/gen/rebase.bin build/web/site/
+R="build/GDR.app/Contents/Resources"; [ -e build/web/site/Resources ] || ln -s ../../GDR.app/Contents/Resources build/web/site/Resources
+(cd $R && find . -type f ! -name '.DS_Store' -exec stat -f '%N%t%z' {} + | sed 's|^\./||') > build/web/site/files.txt
+for f in web/site/*; do case $f in */lib.js) ;; *) cp -R $f build/web/site/ ;; esac; done
+ls -la build/web/site/gd.wasm

@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""The converted C of one function, shortened for reading: tools/func 0x3e9498"""
+import re,sys,glob,os
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); f='f_%x'%int(sys.argv[1],16)
+for p in glob.glob('build/gen/*.c*'):
+    if 'tables' in p: continue
+    s=open(p).read(); m=re.search(r'(//[^\n]*\n)void '+f+r'\(.*?\n}\n',s,re.S)
+    if not m: continue
+    t=m.group(0); t=re.sub(r'c->[vx]\[\d+\](\.l)?=\w+(\.l)?;','',t); t=re.sub(r'[xv]\d+=(VL\()?c->[vx]\[\d+\](\.l)?\)?;','',t); t=re.sub(r'c->sp=sp;','',t); t=re.sub(r'call_import\(c,\d+\);/\*(\w+)\*/',r'\1()',t); t=re.sub(r'(u64|V) [xv]\d+=[^;]*;','',t)
+    t=re.sub(r'(ld|st)_(\w+)\((AT\([^()]*\))',r'\1_\2(\3',t); print(t)

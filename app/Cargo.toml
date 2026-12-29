@@ -1,0 +1,17 @@
+[package]
+name = "gdr"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 2
+debug = 1
+panic = "unwind"
+
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }
